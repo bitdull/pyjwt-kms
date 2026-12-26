@@ -60,7 +60,6 @@ jobs:
           - ubuntu-26.04-arm
           - windows-latest
           - windows-11-arm
-          - macos-latest
         python-version:
           - "3.12"
           - "3.13"
@@ -174,7 +173,6 @@ jobs:
           - ubuntu-26.04-arm
           - windows-latest
           - windows-11-arm
-          - macos-latest
         python-version:
           - "3.12"
           - "3.15"
