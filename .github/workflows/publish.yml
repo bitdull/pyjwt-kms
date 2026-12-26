@@ -1,14 +1,12 @@
-# Installs dependencies with uv, then runs tests: unit tests across an OS/Python matrix with
-# cryptography (the [verify] installation), the core installation from the built wheel with no
-# cryptography, and functional tests of both installations against Local KMS. Tagged releases
-# are published to PyPI.
+# Build distributions once, test the wheel in every test job, then publish those
+# same distributions to PyPI after all checks pass.
 
-name: Test
+name: Test and publish
 
 on:
   push:
     branches: [ "**" ]
-    tags: ["v*.*.*"]
+    tags: ["[0-9]*.[0-9]*.[0-9]*"]
   pull_request:
     branches: [ "main" ]
 
@@ -17,7 +15,44 @@ permissions:
   contents: read
 
 jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+
+      - name: Check that tag matches package version
+        if: github.ref_type == 'tag'
+        run: |
+          FILE_VERSION="$(uv version --short)"
+          if [ "$GITHUB_REF_NAME" != "$FILE_VERSION" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package version $FILE_VERSION"
+            exit 1
+          fi
+
+      - name: Build distributions
+        run: uv build --no-sources
+
+      - name: Check package metadata
+        run: uvx twine check --strict dist/*
+
+      - name: Upload distributions
+        uses: actions/upload-artifact@v7
+        with:
+          name: distributions
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
   test:
+    needs: build
     strategy:
       matrix:
         os:
@@ -32,12 +67,17 @@ jobs:
           - "3.14"
           - "3.15"
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
 
     outputs:
       coverage: ${{ steps.get_coverage.outputs.coverage }}
 
     steps:
     - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
 
     - name: Install uv and Python ${{ matrix.python-version }}
       uses: astral-sh/setup-uv@v10.4.2
@@ -46,20 +86,29 @@ jobs:
         enable-cache: true
         cache-dependency-glob: pyproject.toml
 
+    - name: Download distributions
+      uses: actions/download-artifact@v8
+      with:
+        name: distributions
+        path: dist/
+
     # The dev dependency group includes cryptography, as the [verify] extra would.
-    - name: Install dependencies
-      run: uv sync
+    - name: Install dependencies and built wheel
+      run: |
+        uv sync --no-install-project
+        uv pip install --no-deps dist/*.whl
+        uv run --no-sync python -c "import pyjwt_kms; assert 'site-packages' in pyjwt_kms.__file__, 'not testing the wheel'"
 
     - name: Lint and type check
       if: ${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.15' }}
       run: |
-        uv run ruff check .
-        uv run mypy src
+        uv run --no-sync ruff check .
+        uv run --no-sync mypy src
 
     # Functional tests (marked "integration") need Local KMS; see the functional job.
     - name: Test with pytest
       run: |
-        uv run pytest -m "not integration" --cov --cov-report=term --cov-report=json -vv
+        uv run --no-sync pytest -m "not integration" --cov --cov-report=term --cov-report=json -vv
 
     - name: Extract coverage
       id: get_coverage
@@ -71,26 +120,39 @@ jobs:
 
   # Unit tests against the oldest versions pyproject.toml allows, so the lower bounds stay honest.
   lowest-deps:
+    needs: build
     runs-on: ubuntu-latest
     env:
-      # Set for the whole job: a plain `uv run` would re-sync to the newest versions.
+      # Keep direct dependencies at the oldest supported versions.
       UV_RESOLUTION: lowest-direct
 
     steps:
     - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
 
     - name: Install uv and Python
       uses: astral-sh/setup-uv@v10.4.2
       with:
         python-version: "3.12"
 
-    # --all-extras so the provider SDKs' lower bounds are installed and checked too.
-    - name: Install lowest direct dependencies
-      run: uv sync --all-extras
+    - name: Download distributions
+      uses: actions/download-artifact@v8
+      with:
+        name: distributions
+        path: dist/
+
+    # Resolve direct dependencies from the project metadata at their lower bounds.
+    # Install the tested wheel without re-resolving those dependencies.
+    - name: Install lowest direct dependencies and built wheel
+      run: |
+        uv sync --all-extras --no-install-project
+        uv pip install --no-deps dist/*.whl
+        uv run --no-sync python -c "import pyjwt_kms; assert 'site-packages' in pyjwt_kms.__file__, 'not testing the wheel'"
 
     - name: Check that the oldest provider SDKs import
       run: |
-        uv run python -c "
+        uv run --no-sync python -c "
         from google.cloud import kms
         from azure.identity import DefaultAzureCredential
         from azure.keyvault.keys import KeyClient
@@ -98,12 +160,13 @@ jobs:
         "
 
     - name: Test with pytest
-      run: uv run pytest -m "not integration" -vv
+      run: uv run --no-sync pytest -m "not integration" -vv
 
   # The core installation: the built wheel and pytest, without cryptography, so nothing can pass
   # by accident because cryptography happens to be installed. Pure Python, but cheap to check
   # on each OS.
   core:
+    needs: build
     strategy:
       matrix:
         os:
@@ -124,14 +187,19 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
 
     - name: Install uv and Python ${{ matrix.python-version }}
       uses: astral-sh/setup-uv@v10.4.2
       with:
         python-version: ${{ matrix.python-version }}
 
-    - name: Build package
-      run: uv build
+    - name: Download distributions
+      uses: actions/download-artifact@v8
+      with:
+        name: distributions
+        path: dist/
 
     - name: Check that the core installation has no cryptography
       run: |
@@ -149,6 +217,7 @@ jobs:
   # Container services only run on Linux, so the functional tests get their own job. Both
   # installations are tested from the built wheel.
   functional:
+    needs: build
     runs-on: ubuntu-latest
     env:
       # Fail, rather than skip, if Local KMS is unreachable.
@@ -164,14 +233,19 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
 
     - name: Install uv and Python
       uses: astral-sh/setup-uv@v10.4.2
       with:
         python-version: "3.15"
 
-    - name: Build package
-      run: uv build
+    - name: Download distributions
+      uses: actions/download-artifact@v8
+      with:
+        name: distributions
+        path: dist/
 
     - name: Wait for Local KMS
       run: |
@@ -198,6 +272,7 @@ jobs:
 
   # Install each provider independently from the wheel, with and without verify.
   provider-extras:
+    needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -206,10 +281,16 @@ jobs:
         verify: ["", ",verify"]
     steps:
     - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
     - uses: astral-sh/setup-uv@v10.4.2
       with:
         python-version: "3.13"
-    - run: uv build
+    - name: Download distributions
+      uses: actions/download-artifact@v8
+      with:
+        name: distributions
+        path: dist/
     - name: Check provider installation and SDK imports
       env:
         PROVIDER: ${{ matrix.provider }}
@@ -231,49 +312,33 @@ jobs:
         '
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'bitdull/pyjwt-kms'
-    needs: [test, lowest-deps, core, functional, provider-extras]
+    if: github.ref_type == 'tag' && github.repository == 'bitdull/pyjwt-kms'
+    needs: [build, test, lowest-deps, core, functional, provider-extras]
     runs-on: ubuntu-latest
-    environment: pypi
+    environment:
+      name: pypi
+      url: https://pypi.org/project/pyjwt-kms/
     permissions:
-      contents: read
       id-token: write
 
     steps:
-      - uses: actions/checkout@v7
-
-      - name: Install uv and Python
-        uses: astral-sh/setup-uv@v10.4.2
+      - name: Download tested distributions
+        uses: actions/download-artifact@v8
         with:
-          python-version: "3.15"
-
-      - name: Check that tag version matches pyproject.toml
-        run: |
-          TAG_VERSION="${GITHUB_REF#refs/tags/v}"
-          FILE_VERSION="$(uv version --short)"
-
-          echo "Git tag version: $TAG_VERSION"
-          echo "pyproject.toml version: $FILE_VERSION"
-
-          if [ "$TAG_VERSION" != "$FILE_VERSION" ]; then
-            echo "❌ Tag version ($TAG_VERSION) does not match pyproject.toml version ($FILE_VERSION)"
-            exit 1
-          fi
-
-      - name: Build package
-        run: |
-          uv build
-
-          #List out what's in the package
-          tar -tzf dist/*.tar.gz
-          unzip -l dist/*.whl
+          name: distributions
+          path: dist/
 
       - name: Publish to PyPI
-        run: uv publish --trusted-publishing always
+        uses: pypa/gh-action-pypi-publish@release/v1
 
+  # Keep the optional coverage badge separate from the PyPI OIDC identity.
+  coverage-badge:
+    if: github.ref_type == 'tag' && github.repository == 'bitdull/pyjwt-kms' && vars.COVERAGE_GIST_ID != ''
+    needs: [test, publish]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
       - name: Create coverage badge
-        # Prevent forks from blindly trying this. Skipped until a gist is configured.
-        if: ${{ github.repository == 'bitdull/pyjwt-kms' && vars.COVERAGE_GIST_ID != '' }}
         uses: schneegans/dynamic-badges-action@v1.9.0
         with:
           auth: ${{ secrets.GIST_SECRET }}
