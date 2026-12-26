@@ -2,3 +2,6 @@
 /.idea
 __pycache__
 /CLAUDE.md
+
+# Generated documentation
+/docs/_build/

@@ -50,6 +50,7 @@ verify = [
 
 [project.urls]
 Homepage = "https://github.com/bitdull/pyjwt-kms"
+Documentation = "https://docs.bitdull.org/pyjwt-kms/"
 Repository = "https://github.com/bitdull/pyjwt-kms"
 Issues = "https://github.com/bitdull/pyjwt-kms/issues"
 
@@ -86,3 +87,12 @@ dev = [
     "ruff>=0.17.5",
     "types-pyasn1>=0.6.0",
 ]
+
+docs = [
+    "sphinx>=9.1,<10",
+    "myst-parser>=4,<6",
+    "furo>=2025.7.19",
+]
+
+[tool.ruff]
+extend-exclude = ["docs"]

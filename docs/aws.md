@@ -1,7 +1,5 @@
 # AWS KMS
 
-[Back to the main README](../README.md)
-
 Sign JWTs with asymmetric AWS KMS keys. AWS signing requires no native Python
 extensions, making it suitable for lightweight containers and Lambda.
 
@@ -19,7 +17,10 @@ To sign and verify JWTs:
 pip install 'pyjwt-kms[aws,verify]'
 ```
 
-## Quick start
+## Sign and verify a JWT
+
+This example uses the verification extra and an existing signing key. Replace the
+example key identifier with your own, and configure your provider credentials.
 
 ```python
 from datetime import UTC, datetime, timedelta
@@ -47,7 +48,7 @@ The first argument is anything KMS accepts as a `KeyId`: a key ID, a key ARN, an
 alias ARN. A key ARN names one key for good; an alias can be moved to another key. See
 [Aliases](#aliases) before using an alias.
 
-A `AwsKmsKey` creates a default boto3 KMS client on first use. To control the region, credentials,
+An `AwsKmsKey` creates a default boto3 KMS client on first use. To control the region, credentials,
 retries or endpoint, pass your own:
 
 ```python
@@ -145,12 +146,12 @@ the alias, so a policy condition on `kms:RequestAlias` will not match those requ
 
 - **Digests are computed locally.** For every algorithm except EdDSA, the library hashes the JWT's
   signing input with Python's `hashlib` (SHA-256, SHA-384 or SHA-512, as the algorithm requires) and
-  sends KMS only the digest (`MessageType=DIGEST`). KMS never sees your token contents, and there is
+  sends KMS only the digest (`MessageType=DIGEST`). For these algorithms KMS receives only the digest, and there is
   no AWS KMS RAW-message size limit on the payload.
 - **EdDSA** is the exception: KMS has no digest mode for Ed25519 (`ED25519_SHA_512`), so the JWT's
   signing input itself is sent (`MessageType=RAW`). This is standard Ed25519, so tokens interoperate
   with any EdDSA verifier. KMS's prehashed variant (`ED25519_PH_SHA_512`) would not, and is not used.
-  KMS limits `RAW` messages to 4096 bytes, so a larger token raises `ValueError` before any request is
+  KMS limits `RAW` messages to 4096 bytes, so a larger JWS signing input raises `ValueError` before any request is
   made.
 - **ECDSA** signatures come back from KMS in DER form. They are converted with `pyasn1` to the
   fixed-width `r || s` form that JWS requires (32 bytes each for `ES256` and `ES256K`, 48 for
@@ -215,8 +216,10 @@ client = boto3.client(
 key = AwsKmsKey("alias/seed_ecc_nist_p384_sign_verify", client)
 ```
 
-> **Note:** use Local KMS 4.0.0-rc.2 or later. Earlier releases signed `PS256`/`PS384`/`PS512` with
-> the wrong RSA-PSS salt length, so those tokens failed verification in standard libraries.
+```{note}
+Use Local KMS 4.0.0-rc.2 or later. Earlier releases signed `PS256`/`PS384`/`PS512` with
+the wrong RSA-PSS salt length, so those tokens failed verification in standard libraries.
+```
 
-For general caching, verification, rotation and security guidance, see the
-[main README](../README.md).
+See [Key management](key-management.md) and [Verification](verification.md)
+for shared caching, rotation and trust guidance.

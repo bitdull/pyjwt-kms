@@ -1,10 +1,9 @@
 # Google Cloud KMS
 
-[Back to the main README](../README.md)
-
-> [!NOTE]
-> Support for this provider is currently in beta. Validate signing and
-> verification in your own environment before production use.
+```{note}
+Support for this provider is currently in beta. Validate signing and
+verification in your own environment before production use.
+```
 
 ## Installation
 
@@ -20,11 +19,13 @@ To sign and verify JWTs:
 pip install 'pyjwt-kms[gcp,verify]'
 ```
 
-The Google SDK
-may install native dependencies, including cryptography, even for signing-only
+The Google SDK may install native dependencies, including cryptography, even for signing-only
 applications.
 
-## Quick start
+## Sign and verify a JWT
+
+This example uses the verification extra and an existing signing key. Replace the
+example key identifier with your own, and configure your provider credentials.
 
 ```python
 from datetime import UTC, datetime, timedelta
@@ -141,5 +142,5 @@ manage JWT kid values and retain old public keys while old tokens remain valid.
 
 Cloud KMS and SDK failures propagate to the caller.
 
-See the [main README](../README.md) for shared caching, verification and
-security guidance.
+See [Key management](key-management.md) and [Verification](verification.md)
+for shared caching, rotation and trust guidance.
