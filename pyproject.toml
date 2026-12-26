@@ -1,6 +1,6 @@
 [project]
 name = "pyjwt-kms"
-version = "2.0.0"
+version = "2.0.1"
 description = "Sign JWTs with PyJWT using asymmetric keys in cloud KMS services"
 readme = "README.md"
 license = "MIT"
