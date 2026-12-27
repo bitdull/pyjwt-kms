@@ -223,7 +223,7 @@ jobs:
 
     services:
       local-kms:
-        image: nsmithuk/local-kms:4.0.0-rc.2
+        image: nsmithuk/local-kms:4.0.0-rc.3
         ports:
           - 8080:8080
         env:
