@@ -217,8 +217,9 @@ key = AwsKmsKey("alias/seed_ecc_nist_p384_sign_verify", client)
 ```
 
 ```{note}
-Use Local KMS 4.0.0-rc.2 or later. Earlier releases signed `PS256`/`PS384`/`PS512` with
-the wrong RSA-PSS salt length, so those tokens failed verification in standard libraries.
+Use Local KMS 4.0.0-rc.3 or later. RC2 fixed the RSA-PSS salt length used for
+`PS256`/`PS384`/`PS512`, and RC3 enforces the signing algorithms supported by each
+key, including rejection of incompatible ECDSA curve and hash combinations.
 ```
 
 See [Key management](key-management.md) and [Verification](verification.md)

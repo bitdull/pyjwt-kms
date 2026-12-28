@@ -45,10 +45,6 @@ REGION = (
     os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or "eu-west-2"
 )
 
-real_kms_only = pytest.mark.skipif(
-    not REAL_KMS,
-    reason="Local KMS 4.0.0-rc.2 does not enforce the curve for ECDSA algorithms",
-)
 local_kms_only = pytest.mark.skipif(
     REAL_KMS, reason="creates keys, which can't be deleted at once in real KMS"
 )
@@ -199,12 +195,12 @@ def test_es256_and_es256k_mix_up_rejected_before_signing(client, alg, key_alg):
 @pytest.mark.parametrize(
     ("alg", "key_alg"),
     [
-        pytest.param("ES256", "ES384", marks=real_kms_only),
-        pytest.param("ES256", "ES512", marks=real_kms_only),
-        pytest.param("ES256K", "ES512", marks=real_kms_only),
-        pytest.param("ES384", "ES256", marks=real_kms_only),
-        pytest.param("ES384", "ES256K", marks=real_kms_only),
-        pytest.param("ES512", "ES256", marks=real_kms_only),
+        ("ES256", "ES384"),
+        ("ES256", "ES512"),
+        ("ES256K", "ES512"),
+        ("ES384", "ES256"),
+        ("ES384", "ES256K"),
+        ("ES512", "ES256"),
         ("RS256", "ES256"),
         ("PS256", "ES256"),
         ("EdDSA", "RS256"),
